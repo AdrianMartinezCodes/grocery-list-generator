@@ -91,19 +91,34 @@
       "each_to_bunch": 0.15
     },
     "thyme": {
-      "sprig_to_each": 0.1
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
     },
     "rosemary": {
-      "sprig_to_each": 0.1
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
     },
     "sage": {
-      "sprig_to_each": 0.1
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
     },
     "oregano": {
-      "sprig_to_each": 0.1
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
     },
     "orange": {
       "each_to_pounds": 0.4
+    },
+    "fennel": {
+      "bulb_to_pounds": 0.8,
+      "each_to_pounds": 0.8,
+      "bulb_to_each": 1
+    },
+    "asparagus": {
+      "spear_to_pounds": 0.04
+    },
+    "chives": {
+      "bunch_to_each": 1
     }
   }
 }

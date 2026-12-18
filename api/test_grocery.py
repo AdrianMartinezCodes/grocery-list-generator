@@ -221,6 +221,9 @@ class AddRecipeTests(unittest.TestCase):
             ('750g beef mince', (750, 'gram', 'beef mince')),
             ('1 yellow or white onion', (1, 'each', 'yellow onion')),
             ('0.33333334 cup olive oil, plus more', (0.333, 'cup', 'olive oil')),
+            ('1 fennel bulb, cored', (1, 'bulb', 'fennel')),
+            ('16 to 20 asparagus spears', (20, 'spear', 'asparagus')),
+            ('2 medium Yukon Gold or red-skinned potatoes', (2, 'each', 'Yukon Gold potatoes')),
             ('Kosher salt', (None, 'each', 'Kosher salt')),
         ]:
             parsed = add_recipe.parse_ingredient(line)
@@ -238,6 +241,18 @@ class AddRecipeTests(unittest.TestCase):
         self.assertEqual(list(saved), ['Pesto', 'Squash & Onion [31mSoup'])
         self.assertEqual([i['category'] for i in saved['Squash & Onion [31mSoup']['ingredients']],
                          ['produce', 'produce', 'pantry'])
+
+    def test_import_folder_skips_known_recipes_and_reports_bad_pages(self):
+        link = '<link rel="canonical" href="https://example.com/soup">'
+        (self.folder / 'page.html').write_text(link + self.PAGE, encoding='utf-8')
+        first = self.run_main('--from-folder', str(self.folder), '--yes')
+        self.assertEqual(len(first), 2)
+        self.assertEqual(list(first.values())[1]['source'], 'https://example.com/soup')
+        # No answers are available, so this fails if it asks about a known recipe
+        self.assertEqual(self.run_main('--from-folder', str(self.folder)), first)
+        (self.folder / 'bad.htm').write_text('<html></html>')
+        with self.assertRaises(SystemExit):
+            self.run_main('--from-folder', str(self.folder))
 
     def test_type_in_a_recipe(self):
         saved = self.run_main(answers=['Carrot cake', '3 carrots', '', 'y', 'y'])

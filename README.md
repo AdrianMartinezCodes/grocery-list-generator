@@ -31,7 +31,8 @@ Running `parse_script.py` without arguments forces a download.
 
     uv run api/add_recipe.py                          # type or paste one in
     uv run api/add_recipe.py https://example.com/soup # import from a website
-    uv run api/add_recipe.py --from-file page.html    # import a saved page
+    uv run api/add_recipe.py --from-folder            # import new pages saved in recipes/
+    uv run api/add_recipe.py --from-file page.html    # import one saved page
 
 You can review each recipe before it is saved, and fix any ingredient wrongly
 guessed as produce or pantry. Options: `--name`, `--dessert` / `--no-dessert`,
@@ -39,8 +40,9 @@ guessed as produce or pantry. Options: `--name`, `--dessert` / `--no-dessert`,
 
 Importing works with sites that publish standard (schema.org) recipe data. Some
 sites block scripts, and NYT Cooking's terms prohibit automated downloads, so
-for those save the page from your browser as HTML and use `--from-file`. Only
-the name, ingredients and link are kept, not the instructions.
+for those save the page from your browser as HTML in `recipes/` and use
+`--from-folder`. Recipes you already have are skipped. Only the name, ingredients
+and link are kept, not the instructions. Git ignores the saved pages.
 
 ## Output
 

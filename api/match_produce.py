@@ -34,6 +34,7 @@ INGREDIENT_ALIASES = {
     ('green', 'onion'): ('scallion',),
     ('spring', 'onion'): ('scallion',),
     ('bell', 'pepper'): ('pepper',),
+    ('yukon', 'gold', 'potato'): ('gold', 'potato'),
 }
 # Store headings that recipes usually leave out, as in "Herbs - thyme"
 CATEGORY_WORDS = {'herb', 'pepper', 'squash'}
@@ -51,7 +52,8 @@ p = inflect.engine()
 
 @lru_cache(maxsize=None)
 def singularize(word):
-    return p.singular_noun(word) or word
+    # "asparagus" is already singular
+    return word if word.endswith('us') else p.singular_noun(word) or word
 
 
 @lru_cache(maxsize=None)
@@ -64,7 +66,10 @@ def tokenize(text):
 def ingredient_tokens(name):
     """Tokenize a recipe ingredient using the store's terms."""
     tokens = tokenize(name)
-    return tokens[:-2] + INGREDIENT_ALIASES.get(tokens[-2:], tokens[-2:])
+    for phrase, replacement in INGREDIENT_ALIASES.items():
+        if tokens[-len(phrase):] == phrase:
+            return tokens[:-len(phrase)] + replacement
+    return tokens
 
 
 def normalize_name(name):

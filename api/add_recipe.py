@@ -15,12 +15,13 @@ import match_produce as mp
 from parse_script import ITEM_DUMP, replace_file
 
 RECIPES_FILE = mp.API_DIR / 'recipes.json'
+RECIPES_FOLDER = mp.API_DIR.parent / 'recipes'
 REQUEST_TIMEOUT = 20  # seconds
 MAX_PAGE_BYTES = 10 * 1024 * 1024
 # Sites whose terms prohibit automated downloads
 NO_DOWNLOAD_SITES = ('nytimes.com',)
-SAVE_HINT = ('Open the recipe in your browser, save the page as HTML and run:\n'
-             '  uv run api/add_recipe.py --from-file "path/to/saved page.html"')
+SAVE_HINT = ('Open the recipe in your browser, save the page as HTML in the recipes folder and run:\n'
+             '  uv run api/add_recipe.py --from-folder')
 
 UNITS = {
     'cup': 'cup', 'tablespoon': 'tbsp', 'tbsp': 'tbsp', 'teaspoon': 'tsp', 'tsp': 'tsp',
@@ -28,12 +29,12 @@ UNITS = {
     'gram': 'gram', 'g': 'gram', 'kilogram': 'kilogram', 'kg': 'kilogram',
     'milliliter': 'ml', 'ml': 'ml', 'liter': 'liter', 'litre': 'liter', 'l': 'liter',
     'pint': 'pint', 'quart': 'quart', 'clove': 'clove', 'head': 'head', 'bunch': 'bunch',
-    'sprig': 'sprig', 'stalk': 'stalk', 'stick': 'stick', 'slice': 'slice', 'piece': 'piece',
+    'bulb': 'bulb', 'spear': 'spear', 'sprig': 'sprig', 'stalk': 'stalk', 'stick': 'stick', 'slice': 'slice', 'piece': 'piece',
     'can': 'can', 'tin': 'can', 'jar': 'jar', 'package': 'package', 'pack': 'package',
     'bag': 'package', 'box': 'package', 'pinch': 'pinch', 'dash': 'dash', 'handful': 'handful',
 }
 # "3 garlic cloves" means 3 cloves of garlic
-TRAILING_UNITS = {'clove', 'head', 'bunch', 'sprig', 'stalk'}
+TRAILING_UNITS = {'bulb', 'clove', 'head', 'bunch', 'spear', 'sprig', 'stalk'}
 PACKAGED_UNITS = {'can', 'jar', 'package'}
 DESCRIPTORS = {
     'fresh', 'freshly', 'small', 'medium', 'large', 'big', 'ripe', 'organic', 'whole', 'peeled',
@@ -127,7 +128,7 @@ def parse_ingredient(line):
 
     name = ' '.join(words).strip(' .,:') or original
     # "yellow or white onion" becomes "yellow onion"
-    name = re.sub(r'^([\w-]+) or [\w-]+ ([\w-]+)$', r'\1 \2', name)
+    name = re.sub(r'^([\w-]+(?: [\w-]+)?) or [\w-]+ ([\w-]+)$', r'\1 \2', name)
     return {'name': name, 'quantity': quantity, 'unit': unit or 'each', 'notes': original}
 
 
@@ -176,9 +177,16 @@ def find_recipe_data(data):
     return None
 
 
+def page_address(soup):
+    """Return the web address a page gives for itself, if any."""
+    link = soup.find('link', rel='canonical', href=re.compile(r'^https?://'))
+    return clean(link['href']) if link else None
+
+
 def extract_recipe(html):
-    """Return (name, ingredient lines, is_dessert) from a recipe page."""
-    for script in BeautifulSoup(html, 'html.parser').find_all('script', type='application/ld+json'):
+    """Return (name, ingredient lines, is_dessert, web address) from a recipe page."""
+    soup = BeautifulSoup(html, 'html.parser')
+    for script in soup.find_all('script', type='application/ld+json'):
         try:
             recipe = find_recipe_data(json.loads(script.string or '', strict=False))
         except (ValueError, RecursionError):
@@ -187,7 +195,7 @@ def extract_recipe(html):
             lines = recipe['recipeIngredient']
             lines = [lines] if isinstance(lines, str) else [line for line in lines if isinstance(line, str)]
             labels = f"{recipe.get('recipeCategory', '')} {recipe.get('keywords', '')}".lower()
-            return clean(recipe.get('name', '')), lines, 'dessert' in labels
+            return clean(recipe.get('name', '')), lines, 'dessert' in labels, page_address(soup)
     raise RecipeError('No recipe data found in that page. You can type the recipe in instead: '
                       'uv run api/add_recipe.py')
 
@@ -248,60 +256,105 @@ def review(name, recipe):
                 item['category'] = 'pantry' if item['category'] == 'produce' else 'produce'
 
 
-def save_recipe(name, recipe, replace=False):
-    recipes = json.loads(RECIPES_FILE.read_text(encoding='utf-8')) if RECIPES_FILE.exists() else {}
-    existing = next((key for key in recipes if key.lower() == name.lower()), None)
-    if existing and not replace:
-        raise RecipeError(f'"{existing}" already exists. Use --replace to overwrite it, or --name to rename this one.')
-    if existing:
+def load_recipes():
+    return json.loads(RECIPES_FILE.read_text(encoding='utf-8')) if RECIPES_FILE.exists() else {}
+
+
+def find_existing(name, recipes):
+    return next((key for key in recipes if key.lower() == name.lower()), None)
+
+
+def save_recipe(name, recipe):
+    recipes = load_recipes()
+    if existing := find_existing(name, recipes):
         del recipes[existing]
     recipes[name] = recipe
     replace_file(RECIPES_FILE, json.dumps(recipes, indent=2, ensure_ascii=False) + '\n')
 
 
+def add(name, lines, dessert, source, produce_list, args):
+    """Review and save one recipe. Returns False if the user declines it."""
+    name = clean(args.name or name)
+    if not name:
+        raise RecipeError('The recipe needs a name. Set one with --name.')
+    existing = find_existing(name, load_recipes())
+    if existing and not args.replace:
+        raise RecipeError(f'"{existing}" already exists. Use --replace to overwrite it, or --name to rename this one.')
+
+    recipe = {
+        'ingredients': build_ingredients(lines, produce_list),
+        'Dessert': dessert if args.dessert is None else args.dessert,
+    }
+    if source:
+        recipe['source'] = source
+    if args.yes:
+        show(name, recipe)
+    elif not review(name, recipe):
+        return False
+    save_recipe(name, recipe)
+    print(f'Saved "{name}".')
+    return True
+
+
+def add_folder(folder, produce_list, args):
+    """Add every new recipe page in a folder. Returns the number that failed."""
+    if not folder.is_dir():
+        raise RecipeError(f'No such folder: {folder}')
+    pages = sorted(path for path in folder.iterdir() if path.suffix.lower() in ('.html', '.htm'))
+    if not pages:
+        raise RecipeError(f'No .html or .htm files in {folder}')
+    failed = 0
+    for path in pages:
+        try:
+            name, lines, dessert, source = extract_recipe(path.read_bytes())
+            if not args.replace and find_existing(name, load_recipes()):
+                print(f'Skipped "{name}": already added.')
+            elif not add(name, lines, dessert, source, produce_list, args):
+                print(f'Skipped "{name}".')
+        except (RecipeError, OSError) as err:
+            failed += 1
+            print(f'{path.name}: {err}', file=sys.stderr)
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description='Add a recipe. With no arguments, type one in.')
-    source = parser.add_mutually_exclusive_group()
-    source.add_argument('url', nargs='?', help='recipe page to import')
-    source.add_argument('--from-file', type=Path, metavar='HTML', help='import a recipe page saved from a browser')
+    origin = parser.add_mutually_exclusive_group()
+    origin.add_argument('url', nargs='?', help='recipe page to import')
+    origin.add_argument('--from-file', type=Path, metavar='HTML', help='import a recipe page saved from a browser')
+    origin.add_argument('--from-folder', type=Path, nargs='?', const=RECIPES_FOLDER, metavar='DIR',
+                        help='import every new saved page in a folder (default: recipes/)')
     parser.add_argument('--name', help='name to save the recipe under')
     parser.add_argument('--dessert', action=argparse.BooleanOptionalAction, help='mark as a dessert or not')
     parser.add_argument('--replace', action='store_true', help='overwrite a recipe with the same name')
     parser.add_argument('--yes', action='store_true', help='save without reviewing')
     args = parser.parse_args()
+    if args.from_folder and args.name:
+        parser.error('--name only works with a single recipe')
 
     try:
         produce_list = json.loads(ITEM_DUMP.read_text(encoding='utf-8')) if ITEM_DUMP.exists() else []
         if not produce_list:
             print('No saved prices, so every ingredient will start as pantry.', file=sys.stderr)
 
+        if args.from_folder:
+            if failed := add_folder(args.from_folder, produce_list, args):
+                sys.exit(f'{failed} page(s) could not be imported.')
+            return
         if args.url or args.from_file:
             page = download_page(args.url) if args.url else args.from_file.read_bytes()
-            name, lines, dessert = extract_recipe(page)
+            name, lines, dessert, source = extract_recipe(page)
+            source = args.url or source
         else:
             name, lines = prompt_recipe()
-            dessert = False if args.dessert is not None else input('Dessert? [y/N] ').strip().lower() in ('y', 'yes')
-
-        name = clean(args.name or name)
-        if not name:
-            raise RecipeError('The recipe needs a name. Set one with --name.')
-        recipe = {
-            'ingredients': build_ingredients(lines, produce_list),
-            'Dessert': dessert if args.dessert is None else args.dessert,
-        }
-        if args.url:
-            recipe['source'] = args.url
-
-        if args.yes:
-            show(name, recipe)
-        elif not review(name, recipe):
+            dessert = args.dessert is None and input('Dessert? [y/N] ').strip().lower() in ('y', 'yes')
+            source = None
+        if not add(name, lines, dessert, source, produce_list, args):
             sys.exit('Not saved.')
-        save_recipe(name, recipe, args.replace)
     except (RecipeError, OSError) as err:
         sys.exit(str(err))
     except (EOFError, KeyboardInterrupt):
         sys.exit('\nNot saved.')
-    print(f'Saved "{name}".')
 
 
 if __name__ == '__main__':
