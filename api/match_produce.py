@@ -1,127 +1,221 @@
 import json
 import re
+from fractions import Fraction
+from functools import lru_cache
+from pathlib import Path
 
-from rapidfuzz import fuzz 
+from rapidfuzz import fuzz
 import inflect
 
 from pick_recipes import pick_random_recipes
 
+API_DIR = Path(__file__).resolve().parent
+TOKEN_MATCH_THRESHOLD = 85
+
+UNIT_ALIASES = {
+    'whole': 'each',
+    'lb': 'pound',
+    'lbs': 'pound',
+}
+
+# Store items sold "each" that are really a package of several
+PACKAGE_PATTERN = re.compile(r'\b(bags?|bunch|tote|cups?|box|pack)\b|\d\s*(#|lbs?\b|oz\b)', re.IGNORECASE)
+# Specialty or prepared forms, only chosen if the recipe asks or nothing plainer fits
+SPECIALTY_WORDS = {'baby', 'black', 'blossom', 'diced', 'pearl'}
+
+# Whole numbers, decimals, fractions ("1/4") and mixed numbers ("1 1/2")
+QUANTITY_PATTERN = re.compile(r'(?:(\d{1,6})\s+)?(\d{1,6}/\d{1,6})|\d{1,6}(?:\.\d{1,6})?|\.\d{1,6}')
+
 p = inflect.engine()
 
-def match_produce():
-    with open('./item_dump.json','r') as file:
-        produce_lst = json.load(file)
-    with open('./recipes.json','r') as file:
-        recipes = json.load(file)
-    randomized_recipes = pick_random_recipes(recipes,2,False)
-    return calculate_grocery_list(randomized_recipes,produce_lst,False)
 
-with open('conversion_factors.json', 'r') as f:
-    conversion_factors = json.load(f)
+@lru_cache(maxsize=None)
+def singularize(word):
+    return p.singular_noun(word) or word
 
-def parse_quantity(quantity_str):
-    try:
-        return eval(str(quantity_str))
-    except:
+
+@lru_cache(maxsize=None)
+def tokenize(text):
+    return tuple(singularize(word) for word in re.findall(r'[a-z]+', text.lower()))
+
+
+def normalize_name(name):
+    return ' '.join(tokenize(name))
+
+
+def normalize_unit(unit):
+    """Reduce spellings such as 'per pound', 'pounds' and 'lb' to one form."""
+    unit = unit.lower().strip().removeprefix('per ').strip()
+    unit = UNIT_ALIASES.get(unit, unit)
+    unit = singularize(unit) if unit else 'each'
+    return UNIT_ALIASES.get(unit, unit)
+
+
+def load_conversions(path=API_DIR / 'conversion_factors.json'):
+    """Return {ingredient: {(from_unit, to_unit): factor}}, including inverses."""
+    raw = json.loads(Path(path).read_text(encoding='utf-8'))['conversions']
+    conversions = {}
+    for name, factors in raw.items():
+        table = conversions.setdefault(normalize_name(name), {})
+        for key, factor in factors.items():
+            source, target = (normalize_unit(unit) for unit in key.split('_to_'))
+            table[source, target] = factor
+            table.setdefault((target, source), 1 / factor)
+    return conversions
+
+
+conversion_factors = load_conversions()
+
+
+def parse_quantity(quantity):
+    """Parse a recipe quantity, returning None if it isn't a positive number."""
+    match = QUANTITY_PATTERN.fullmatch(str(quantity).strip())
+    if not match:
         return None
-
-# Generic unit conversion function based on conversion_factors.json
-def convert_unit(ingredient_name, quantity, recipe_unit, master_unit):
-    recipe_unit = recipe_unit.lower()
-    master_unit = master_unit.lower()
-    
-    conversions = conversion_factors.get('conversions', {}).get(ingredient_name.lower(), {})
-    
-    conversion_key = f"{recipe_unit}_to_{master_unit}"
-    
-    # Return the converted quantity or default to no conversion (1-to-1)
-    return quantity * conversions.get(conversion_key, 1)
+    whole, fraction = match.groups()
+    try:
+        value = int(whole or 0) + Fraction(fraction) if fraction else Fraction(match.group())
+    except ZeroDivisionError:
+        return None
+    return float(value) if value > 0 else None
 
 
-def find_best_match(name, master_produce_list):
-    name_singular = p.singular_noun(name) or name  # Singularize the name
-    best_match = None
-    highest_ratio = 0
-
-    for item in master_produce_list:
-        item_name = item['name'].lower()
-        ratio = fuzz.ratio(name_singular.lower(), item_name)
-
-        # Additionally check for substring matches
-        if name_singular.lower() in item_name or item_name in name_singular.lower():
-            ratio = 100  # Set to maximum if one is a substring of the other
-
-        if ratio > highest_ratio:
-            highest_ratio = ratio
-            best_match = item
-    return best_match if highest_ratio >= 80 else None  # Only return if above threshold
+def convert_unit(ingredient_name, quantity, recipe_unit, store_unit):
+    """Convert a quantity to the store's unit, or return None if there is no known factor."""
+    source, target = normalize_unit(recipe_unit), normalize_unit(store_unit)
+    if source == target:
+        return quantity
+    factor = conversion_factors.get(normalize_name(ingredient_name), {}).get((source, target))
+    return None if factor is None else quantity * factor
 
 
-# Main function to handle unit conversion, aggregation, and cost calculation
-def calculate_grocery_list(recipes, master_produce_list, include_desserts=True):
+def parse_price(price):
+    return float(price.replace('$', ''))
+
+
+def description(item):
+    # Items without a brand repeat the name in the brand field
+    return item['name'] if item['brand'] == item['name'] else f"{item['name']} {item['brand']}"
+
+
+def tokens_match(a, b):
+    return a == b or fuzz.ratio(a, b) >= TOKEN_MATCH_THRESHOLD
+
+
+def find_matches(name, produce_list):
+    """Return items that contain every word of the ingredient name.
+
+    The item's own leading word must be one of them, so "squash" can match
+    "Squash - acorn" but not an item that only mentions squash in its details.
+    """
+    wanted = tokenize(name)
+    matches = []
+    for item in produce_list:
+        item_tokens = tokenize(description(item))
+        if not wanted or not item_tokens:
+            continue
+        if (any(tokens_match(item_tokens[0], word) for word in wanted)
+                and all(any(tokens_match(word, token) for token in item_tokens) for word in wanted)):
+            matches.append(item)
+    return matches
+
+
+def choose_item(name, quantity, recipe_unit, matches):
+    """Return (item, quantity in the item's unit) for the plainest, then cheapest, usable match."""
+    wanted = set(tokenize(name))
+    options = []
+    for item in matches:
+        # One carrot is not one bag of carrots
+        if (normalize_unit(recipe_unit) == normalize_unit(item['unit']) == 'each'
+                and PACKAGE_PATTERN.search(description(item))):
+            continue
+        converted = convert_unit(name, quantity, recipe_unit, item['unit'])
+        if converted is None:
+            continue
+        specialty = len((SPECIALTY_WORDS & set(tokenize(description(item)))) - wanted)
+        options.append((specialty, converted * parse_price(item['price']), item, converted))
+    if not options:
+        return None
+    _, _, item, converted = min(options, key=lambda option: option[:2])
+    return item, converted
+
+
+def calculate_grocery_list(recipes, produce_list, include_desserts=True):
+    """Match, convert and total the produce needed for the given recipes."""
     produce_totals = {}
+    unpriced = []
     total_cost = 0.0
     selected_recipes = []
+
     for recipe_name, recipe in recipes.items():
-        # Skip desserts if we're not including them
         if not include_desserts and recipe.get('Dessert', False):
             continue
+        selected_recipes.append(recipe_name)
 
         for ingredient in recipe['ingredients']:
             if ingredient['category'] != 'produce':
                 continue
-            name = ingredient['name']
-            # Find the best matching produce item from the master list
-            best_match = find_best_match(name, master_produce_list)
-            if not best_match:
-                continue
-            
-            quantity = parse_quantity(ingredient['quantity'])
-            recipe_unit = ingredient['unit'].lower()
-            master_unit = best_match['unit'].lower()
+            name, unit = ingredient['name'], ingredient['unit']
 
-            # Calculate cost based on original unit price
-            original_price_per_unit = float(best_match['price'].replace('$', ''))
-            
-            # Convert units if necessary
-            if recipe_unit != master_unit:
-                # Calculate the cost before conversion
-                cost_before_conversion = convert_unit(name, quantity, recipe_unit, master_unit)/float(best_match['price'].replace('$', ''))
-                # Convert the quantity
-                quantity = convert_unit(ingredient['name'], quantity, recipe_unit, master_unit)
-                print(f"ingrediant: {name} Cost_before: {cost_before_conversion}, converted qunaitty: {quantity}, original: {best_match['price']}")
-                # Add to total cost based on the converted quantity
-                total_cost += quantity * cost_before_conversion
-                print(total_cost)
-                # Update produce totals
-                if name in produce_totals:
-                    produce_totals[name]['total_quantity'] += quantity
-                else:
-                    produce_totals[name] = {
-                        'total_quantity': quantity,
-                        'original_price_per_unit': best_match['price'],  # Store original price for reference
-                        'unit': master_unit
-                    }
+            choice = None
+            quantity = parse_quantity(ingredient['quantity'])
+            if quantity is None:
+                reason = 'invalid quantity'
             else:
-                # If units match, simply calculate cost and update totals
-                total_cost += original_price_per_unit * quantity
-                if name in produce_totals:
-                    produce_totals[name]['total_quantity'] += quantity
-                else:
-                    produce_totals[name] = {
-                        'total_quantity': quantity,
-                        #'original_price_per_unit': best_match['price'],
-                        'unit': master_unit
-                    }
-        selected_recipes.append(recipe_name)
+                matches = find_matches(name, produce_list)
+                choice = choose_item(name, quantity, unit, matches)
+                reason = 'no usable unit conversion' if matches else 'not in the produce list'
+            if choice is None:
+                unpriced.append({
+                    'recipe': recipe_name,
+                    'name': name,
+                    'quantity': ingredient['quantity'],
+                    'unit': unit,
+                    'reason': reason,
+                })
+                continue
+
+            item, converted = choice
+            cost = converted * parse_price(item['price'])
+            total_cost += cost
+
+            key = normalize_name(name)
+            if key in produce_totals and produce_totals[key]['item'] != description(item):
+                # Different recipe units can lead to different store items
+                key = f'{key} ({description(item)})'
+            entry = produce_totals.setdefault(key, {
+                'item': description(item),
+                'total_quantity': 0.0,
+                'unit': item['unit'],
+                'original_price_per_unit': item['price'],
+                'cost': 0.0,
+            })
+            entry['total_quantity'] += converted
+            entry['cost'] += cost
+
+    for entry in produce_totals.values():
+        entry['total_quantity'] = round(entry['total_quantity'], 3)
+        entry['cost'] = round(entry['cost'], 2)
+
     return {
         'produce_totals': produce_totals,
         'total_cost': round(total_cost, 2),
-        'recipes': selected_recipes
+        'unpriced': unpriced,
+        'recipes': selected_recipes,
     }
 
-if __name__=="__main__":
-    with open('output.json','w') as file:
-        json.dump(match_produce(),file)
-    
-    
+
+def match_produce(num_recipes=2):
+    produce_list = json.loads((API_DIR / 'item_dump.json').read_text(encoding='utf-8'))
+    recipes = json.loads((API_DIR / 'recipes.json').read_text(encoding='utf-8'))
+    selected = pick_random_recipes(recipes, num_recipes, include_desserts=False)
+    return calculate_grocery_list(selected, produce_list, include_desserts=False)
+
+
+if __name__ == '__main__':
+    result = match_produce()
+    (API_DIR / 'output.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+    print(f"Recipes: {', '.join(result['recipes'])}")
+    print(f"Estimated produce cost: ${result['total_cost']:.2f}")
+    for missing in result['unpriced']:
+        print(f"Not priced: {missing['name']} ({missing['reason']})")

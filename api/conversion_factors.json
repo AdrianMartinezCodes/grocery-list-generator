@@ -1,35 +1,33 @@
 {
   "conversions": {
     "basil": {
-      "cups_to_bunch": 0.5,
-      "bunch_to_cups": 2
+      "cups_to_bunch": 0.5
     },
     "garlic": {
-      "cloves_to_pounds": 0.4,
-      "pounds_to_cloves": 2.5
+      "cloves_to_pounds": 0.011
     },
     "banana": {
-      "whole_to_pounds": 0.25,
-      "pounds_to_whole": 4
+      "whole_to_pounds": 0.25
     },
     "milk": {
-      "cups_to_pints": 0.5,
-      "pints_to_cups": 2
+      "cups_to_pints": 0.5
     },
     "flour": {
-      "cups_to_grams": 120,
-      "grams_to_cups": 0.00833
+      "cups_to_grams": 120
     },
-    "onion":{
+    "onion": {
       "each_to_pounds": 0.27125
     },
-    "butternut squash":{
+    "butternut squash": {
       "each_to_pounds": 3.5
     },
-    "mushroom":{
-      "each_to_pounds": 0.44
+    "cauliflower": {
+      "head_to_pounds": 2
     },
-    "carrots":{
+    "mushroom": {
+      "each_to_pounds": 0.04
+    },
+    "carrots": {
       "each_to_pounds": 0.15
     }
   }

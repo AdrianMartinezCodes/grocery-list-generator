@@ -4,7 +4,7 @@ def pick_random_recipes(recipes, num_recipes, include_desserts=True):
     # Filter recipes based on dessert flag
     available_recipes = {
         recipe_name: recipe_data for recipe_name, recipe_data in recipes.items()
-        if include_desserts or not recipe_data.get('dessert', False)
+        if include_desserts or not recipe_data.get('Dessert', False)
     }
     
     # Ensure we don't request more recipes than available
