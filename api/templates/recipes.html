@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% set section = 'Recipes' %}
+{% block title %}Recipes{% endblock %}
+{% block content %}
+<h1>Recipes</h1>
+<ul class="recipes">
+  {% for name, recipe in recipes.items() %}
+  <li><details>
+    <summary>{{ name }} <small>{{ recipe.ingredients|length }} ingredients{% if recipe.Dessert %}, dessert{% endif %}</small></summary>
+    <ul class="plain">
+      {% for item in recipe.ingredients %}
+      <li>{% if item.quantity is not none %}{{ item.quantity }} {% if item.unit not in ('each', 'whole') %}{{ item.unit }} {% endif %}{% endif %}{{ item.name }}</li>
+      {% endfor %}
+    </ul>
+    {% if recipe.source %}<p><a href="{{ recipe.source }}" rel="noreferrer">Original recipe</a></p>{% endif %}
+  </details></li>
+  {% else %}
+  <li>No recipes yet.</li>
+  {% endfor %}
+</ul>
+
+{% if editable %}
+<h2>Add a recipe</h2>
+<p class="muted">You can check the ingredients before anything is saved.</p>
+<div class="ways">
+  <form method="post" action="{{ base }}/recipes/review">
+    <h3>From a website</h3>
+    <label for="url">Recipe address</label>
+    <input id="url" name="url" type="url" required value="{{ form.url }}">
+    <button>Import</button>
+  </form>
+  <form method="post" action="{{ base }}/recipes/review" enctype="multipart/form-data">
+    <h3>From a saved page</h3>
+    <label for="file">HTML file (use this for NYT Cooking)</label>
+    <input id="file" name="file" type="file" accept=".html,.htm" required>
+    <button>Upload</button>
+  </form>
+  <form method="post" action="{{ base }}/recipes/review">
+    <h3>Type it in</h3>
+    <label for="name">Name</label>
+    <input id="name" name="name" required value="{{ form.name }}">
+    <label for="ingredients">Ingredients, one per line</label>
+    <textarea id="ingredients" name="ingredients" rows="6" required placeholder="2 cups basil">{{ form.ingredients }}</textarea>
+    <button>Continue</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
