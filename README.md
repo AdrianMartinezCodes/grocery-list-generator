@@ -5,13 +5,15 @@ with an estimated cost, using the Park Slope Food Coop produce price list.
 
 ## Setup
 
-    cd api
-    python3 -m venv venv
-    venv/bin/pip install -r requirements.txt
+Install [uv](https://docs.astral.sh/uv/), then from the project root:
+
+    uv sync
+
+This creates `.venv` with the locked dependencies, downloading Python 3.12 if needed.
 
 ## Usage
 
-    venv/bin/python match_produce.py    # refresh prices if needed, write output.json
+    uv run api/match_produce.py    # refresh prices if needed, write output.json
 
 Each run checks the date printed on the saved price page. If it isn't today's,
 the current page is downloaded and used if it is newer. If that fails, you get a
@@ -21,7 +23,7 @@ The coop's site may answer scripts with a bot challenge (HTTP 403). If so, open
 <https://www.foodcoop.com/produce/> in a browser, save the page as HTML and
 import it:
 
-    venv/bin/python parse_script.py --from-file page.html
+    uv run api/parse_script.py --from-file page.html
 
 Running `parse_script.py` without arguments forces a download.
 
@@ -37,4 +39,4 @@ reported as having no usable conversion.
 
 ## Tests
 
-    cd api && venv/bin/python -m unittest
+    uv run python -m unittest discover -s api

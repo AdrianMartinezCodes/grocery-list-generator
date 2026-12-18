@@ -1,0 +1,15 @@
+[project]
+name = "grocery-list-generator"
+version = "0.1.0"
+description = "Builds a produce shopping list with estimated costs from your recipes"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "beautifulsoup4==4.12.3",
+    "inflect==7.4.0",
+    "rapidfuzz==3.10.0",
+    "requests==2.32.3",
+]
+
+[tool.uv]
+package = false

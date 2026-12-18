@@ -16,7 +16,7 @@ SITE_DUMP = API_DIR / 'site_dump.txt'
 ITEM_DUMP = API_DIR / 'item_dump.json'
 PRICE_DATE_PATTERN = re.compile(r'Prices for\s+\w+,\s+(\w+ \d{1,2}, \d{4})')
 IMPORT_HINT = (f'If the site is blocking scripts, save {PRODUCE_URL} from a browser and run: '
-               'parse_script.py --from-file page.html')
+               'uv run api/parse_script.py --from-file page.html')
 
 
 def grab_produce(url=PRODUCE_URL):
