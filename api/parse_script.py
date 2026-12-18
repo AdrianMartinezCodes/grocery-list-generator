@@ -2,6 +2,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import date, datetime
 from pathlib import Path
 
 import requests
@@ -13,6 +14,9 @@ REQUEST_TIMEOUT = 20  # seconds
 API_DIR = Path(__file__).resolve().parent
 SITE_DUMP = API_DIR / 'site_dump.txt'
 ITEM_DUMP = API_DIR / 'item_dump.json'
+PRICE_DATE_PATTERN = re.compile(r'Prices for\s+\w+,\s+(\w+ \d{1,2}, \d{4})')
+IMPORT_HINT = (f'If the site is blocking scripts, save {PRODUCE_URL} from a browser and run: '
+               'uv run api/parse_script.py --from-file page.html')
 
 
 def grab_produce(url=PRODUCE_URL):
@@ -70,6 +74,67 @@ def parse_datatable_attributes(html):
     return items
 
 
+def parse_price_date(html):
+    """Return the date the page says its prices are for, or None if it has none."""
+    match = PRICE_DATE_PATTERN.search(html)
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match.group(1), '%B %d, %Y').date()
+    except ValueError:
+        return None
+
+
+def saved_price_date():
+    """Return the date of the saved prices, or None if missing or unknown."""
+    if not ITEM_DUMP.exists() or not SITE_DUMP.exists():
+        return None
+    return parse_price_date(SITE_DUMP.read_text(encoding='utf-8'))
+
+
+def replace_file(path, text):
+    # Write then rename, so an interrupted run can't leave a half-written file
+    temp = path.with_name(path.name + '.tmp')
+    temp.write_text(text, encoding='utf-8')
+    temp.replace(path)
+
+
+def save_page(html):
+    """Save the page and its items, raising ValueError if it has no produce."""
+    items = parse_datatable_attributes(html)
+    if not items:
+        raise ValueError('no produce found in the page')
+    # The page holds the price date, so it goes last: if interrupted, we refresh again
+    replace_file(ITEM_DUMP, json.dumps(items, indent=2))
+    replace_file(SITE_DUMP, html)
+    return len(items)
+
+
+def refresh_if_stale(today=None):
+    """Download prices if the saved ones aren't for today, keeping them on failure.
+
+    Returns a message describing the prices in use. Raises RuntimeError if the
+    download fails and there are no saved prices to fall back on.
+    """
+    today = today or date.today()
+    saved = saved_price_date()
+    if saved and saved >= today:
+        return f'Prices are up to date ({saved}).'
+
+    age = f'from {saved} ({(today - saved).days} days old)' if saved else 'of unknown date'
+    try:
+        html = grab_produce()
+        latest = parse_price_date(html)
+        if saved and latest and latest <= saved:
+            return f'No newer prices available; using prices {age}.'
+        count = save_page(html)
+    except (requests.RequestException, ValueError) as err:
+        if not ITEM_DUMP.exists():
+            raise RuntimeError(f'Could not download prices: {err}\n{IMPORT_HINT}') from err
+        return f'WARNING: could not update prices: {err}\nUsing saved prices {age}. {IMPORT_HINT}'
+    return f"Downloaded {count} prices for {latest or 'an unknown date'}."
+
+
 def main():
     parser = argparse.ArgumentParser(description='Update item_dump.json with coop produce prices.')
     parser.add_argument('--from-file', type=Path, metavar='HTML',
@@ -77,23 +142,11 @@ def main():
     args = parser.parse_args()
 
     try:
-        if args.from_file:
-            html = args.from_file.read_text(encoding='utf-8')
-        else:
-            html = grab_produce()
-    except (requests.RequestException, OSError, UnicodeDecodeError) as err:
-        sys.exit(f'Could not get the produce page: {err}\n'
-                 'Existing prices were left unchanged. If the site is blocking scripts, save '
-                 f'{PRODUCE_URL} from a browser and pass it with --from-file.')
-
-    items = parse_datatable_attributes(html)
-    if not items:
-        sys.exit('No produce found in the page. Existing prices were left unchanged.')
-
-    # Only overwrite the previous data once the new page is known to be good
-    SITE_DUMP.write_text(html, encoding='utf-8')
-    ITEM_DUMP.write_text(json.dumps(items, indent=2), encoding='utf-8')
-    print(f'Saved {len(items)} items to {ITEM_DUMP.name}')
+        html = args.from_file.read_text(encoding='utf-8') if args.from_file else grab_produce()
+        count = save_page(html)
+    except (requests.RequestException, OSError, ValueError) as err:
+        sys.exit(f'Could not update prices: {err}\nExisting prices were left unchanged. {IMPORT_HINT}')
+    print(f"Saved {count} prices for {parse_price_date(html) or 'an unknown date'}")
 
 
 if __name__ == '__main__':
