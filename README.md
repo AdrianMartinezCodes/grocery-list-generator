@@ -27,6 +27,21 @@ import it:
 
 Running `parse_script.py` without arguments forces a download.
 
+## Adding recipes
+
+    uv run api/add_recipe.py                          # type or paste one in
+    uv run api/add_recipe.py https://example.com/soup # import from a website
+    uv run api/add_recipe.py --from-file page.html    # import a saved page
+
+You can review each recipe before it is saved, and fix any ingredient wrongly
+guessed as produce or pantry. Options: `--name`, `--dessert` / `--no-dessert`,
+`--replace` (overwrite a recipe) and `--yes` (skip the review).
+
+Importing works with sites that publish standard (schema.org) recipe data. Some
+sites block scripts, and NYT Cooking's terms prohibit automated downloads, so
+for those save the page from your browser as HTML and use `--from-file`. Only
+the name, ingredients and link are kept, not the instructions.
+
 ## Output
 
 - `produce_totals`: what to buy, the matched coop item and its cost

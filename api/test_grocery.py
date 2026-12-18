@@ -8,6 +8,7 @@ from unittest import mock
 
 import requests
 
+import add_recipe
 import match_produce as mp
 import parse_script
 from pick_recipes import pick_random_recipes
@@ -70,7 +71,7 @@ class GroceryListTests(unittest.TestCase):
         self.assertEqual(result['unpriced'][0]['reason'], 'not in the produce list')
 
     def test_unknown_conversion_is_reported(self):
-        result = self.build(recipe('eggplant', 1, 'each'))
+        result = self.build(recipe('eggplant', 1, 'cup'))
         self.assertEqual(result['total_cost'], 0)
         self.assertEqual(result['unpriced'][0]['reason'], 'no usable unit conversion')
 
@@ -177,6 +178,90 @@ class RefreshTests(unittest.TestCase):
             self.refresh(side_effect=requests.Timeout('slow'))
         self.refresh(return_value=self.page('October 2, 2024'))
         self.assertTrue(self.items.exists())
+
+
+
+class AddRecipeTests(unittest.TestCase):
+    PRODUCE = PRODUCE + [
+        item('Onion', 'yellow organic', '$1.55', 'per pound'),
+        item('Scallions', 'organic', '$1.43', 'per bunch'),
+        item('Herbs', 'thyme', '$1.56', 'each'),
+        item('Peppers', 'jalapeno organic', '$5.16', 'per pound'),
+        item('Pears', 'bosc', '$2.00', 'per pound'),
+    ]
+    PAGE = '''<script type="application/ld+json">{"@graph": [{"@type": "WebPage"},
+        {"@type": ["Recipe"], "name": "Squash &amp; Onion \\u001b[31mSoup", "recipeCategory": "Dinner",
+         "recipeIngredient": ["1 butternut squash", "2 ½ cups onion, diced", "1 tsp salt"]}]}</script>'''
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.recipes = self.folder / 'recipes.json'
+        self.recipes.write_text('{"Pesto": {"ingredients": [], "Dessert": false}}')
+        (self.folder / 'items.json').write_text(json.dumps(self.PRODUCE))
+        (self.folder / 'page.html').write_text(self.PAGE, encoding='utf-8')
+        for name, value in [('RECIPES_FILE', self.recipes), ('ITEM_DUMP', self.folder / 'items.json')]:
+            patcher = mock.patch.object(add_recipe, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_main(self, *args, answers=()):
+        with mock.patch.object(sys, 'argv', ['add_recipe.py', *args]), \
+                mock.patch('builtins.input', side_effect=answers), mock.patch('builtins.print'):
+            add_recipe.main()
+        return json.loads(self.recipes.read_text(encoding='utf-8'))
+
+    def test_parse_ingredient(self):
+        for line, expected in [
+            ('2 ½ cups yellow onion, diced', (2.5, 'cup', 'yellow onion')),
+            ('3 garlic cloves, minced', (3, 'clove', 'garlic')),
+            ('1 (28-ounce) can whole tomatoes', (1, 'can', 'tomatoes')),
+            ('2 to 3 large carrots', (3, 'each', 'carrots')),
+            ('750g beef mince', (750, 'gram', 'beef mince')),
+            ('1 yellow or white onion', (1, 'each', 'yellow onion')),
+            ('0.33333334 cup olive oil, plus more', (0.333, 'cup', 'olive oil')),
+            ('Kosher salt', (None, 'each', 'Kosher salt')),
+        ]:
+            parsed = add_recipe.parse_ingredient(line)
+            self.assertEqual((parsed['quantity'], parsed['unit'], parsed['name']), expected, line)
+
+    def test_produce_is_recognized(self):
+        lines = {'2 green onions': 'produce', '1 jalapeño': 'produce', '6 sprigs thyme': 'produce',
+                 '1 can carrots': 'pantry', 'salt and black pepper': 'pantry', '1 tsp onion powder': 'pantry',
+                 '2 eggs': 'pantry', '1 cup peas': 'pantry'}
+        built = add_recipe.build_ingredients(lines, self.PRODUCE)
+        self.assertEqual({i['notes']: i['category'] for i in built}, lines)
+
+    def test_import_saved_page(self):
+        saved = self.run_main('--from-file', str(self.folder / 'page.html'), answers=['1', '1', 'y'])
+        self.assertEqual(list(saved), ['Pesto', 'Squash & Onion [31mSoup'])
+        self.assertEqual([i['category'] for i in saved['Squash & Onion [31mSoup']['ingredients']],
+                         ['produce', 'produce', 'pantry'])
+
+    def test_type_in_a_recipe(self):
+        saved = self.run_main(answers=['Carrot cake', '3 carrots', '', 'y', 'y'])
+        self.assertTrue(saved['Carrot cake']['Dessert'])
+
+    def test_declining_or_duplicate_leaves_recipes_unchanged(self):
+        before = self.recipes.read_text()
+        page = str(self.folder / 'page.html')
+        for args, answers in [(['--from-file', page], ['n']), (['--from-file', page, '--name', 'pesto', '--yes'], [])]:
+            with self.assertRaises(SystemExit):
+                self.run_main(*args, answers=answers)
+            self.assertEqual(self.recipes.read_text(), before)
+
+    def test_unsupported_addresses_are_not_requested(self):
+        with mock.patch.object(requests, 'get') as get:
+            for url in ['https://cooking.nytimes.com/recipes/1', 'file:///etc/passwd', 'ftp://example.com', 'pesto']:
+                with self.assertRaises(add_recipe.RecipeError):
+                    add_recipe.download_page(url)
+            get.assert_not_called()
+
+    def test_page_without_recipe(self):
+        for page in ['<html></html>', '<script type="application/ld+json">{bad</script>']:
+            with self.assertRaises(add_recipe.RecipeError):
+                add_recipe.extract_recipe(page)
 
 
 if __name__ == '__main__':
