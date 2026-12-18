@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% set section = 'Plan' %}
+{% block title %}Plan{% endblock %}
+{% block content %}
+<div class="plan">
+  <section>
+    <h1>Dinners</h1>
+    {% if recipes %}
+    {% if max_dinners %}
+    <form class="shuffle" action="{{ base }}/shuffle">
+      <label for="n">Pick</label>
+      <select id="n" name="n">
+        {% for n in range(1, max_dinners + 1) %}<option{% if n == (chosen|length or [3, max_dinners]|min) %} selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select>
+      <button>Choose for me</button>
+    </form>
+    {% endif %}
+    <form id="plan-form" action="{{ base }}/">
+      <ul class="choices">
+        {% for name, recipe in recipes.items() %}
+        <li><label>
+          <input type="checkbox" name="r" value="{{ name }}"{% if name in chosen %} checked{% endif %}>
+          <span>{{ name }}{% if recipe.Dessert %} <small>dessert</small>{% endif %}</span>
+        </label></li>
+        {% endfor %}
+      </ul>
+      <button class="no-js">Update list</button>
+    </form>
+    {% else %}
+    <p>No recipes yet. <a href="{{ base }}/recipes">Add your first recipe</a>.</p>
+    {% endif %}
+  </section>
+
+  <section id="list" aria-live="polite">
+    <h2>Produce to buy</h2>
+    {% if not chosen %}
+    <p class="muted">Choose some dinners to see what to buy.</p>
+    {% else %}
+    {% if result.produce_totals %}
+    <ul class="shopping">
+      {% for key, entry in result.produce_totals.items() %}
+      <li><label>
+        <input type="checkbox" data-item="{{ key }}">
+        <span class="what">{{ entry.item }}<small>{{ entry.total_quantity|amount }} {{ entry.unit|unit }} at {{ entry.original_price_per_unit }} {{ entry.unit }}</small></span>
+        <span class="cost">${{ '%.2f'|format(entry.cost) }}</span>
+      </label></li>
+      {% endfor %}
+    </ul>
+    <p class="total"><span>Estimated total</span> <span class="cost">${{ '%.2f'|format(result.total_cost) }}</span></p>
+    {% else %}
+    <p class="muted">Nothing from these recipes could be priced.</p>
+    {% endif %}
+
+    {% if result.unpriced %}
+    <h3>Not in the total</h3>
+    <ul class="plain">
+      {% for item in result.unpriced %}
+      <li>{{ item.name }}{% if item.quantity is not none %}, {{ item.quantity }} {{ item.unit }}{% endif %}
+        <small>{{ item.recipe }}: {{ item.reason }}</small></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if pantry %}
+    <h3>Check your pantry</h3>
+    <dl class="pantry">
+      {% for entry in pantry %}
+      <dt>{{ entry.recipe }}</dt><dd>{{ entry.names|join(', ') }}</dd>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

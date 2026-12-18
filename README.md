@@ -11,7 +11,27 @@ Install [uv](https://docs.astral.sh/uv/), then from the project root:
 
 This creates `.venv` with the locked dependencies, downloading Python 3.14 if needed.
 
-## Usage
+## Web app
+
+    uv run api/web.py
+
+Open <http://127.0.0.1:8000> to choose dinners, get the produce list, add recipes
+and update prices. Set `PORT` to use another port. The chosen dinners are part of
+the address, so a plan can be bookmarked or shared. Ticked items are remembered
+in the browser.
+
+It is server-rendered with FastAPI, plus one small script and no build step. For
+hosting, run it from `api/`:
+
+    uv run uvicorn web:app --host 0.0.0.0 --port 8000
+
+Hosted this way it is **read-only**, because there is no login. Only `web.py` run
+directly allows editing, and it only accepts connections from your own computer.
+Set `GROCERY_BASE_PATH` (such as `/groceries`) if a proxy serves it under a path
+and strips that path. `item_dump.json` and `site_dump.txt` aren't in git, so they
+need to be supplied to the host.
+
+## Command line
 
     uv run api/match_produce.py    # refresh prices if needed, write output.json
 

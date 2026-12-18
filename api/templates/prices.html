@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% set section = 'Prices' %}
+{% block title %}Prices{% endblock %}
+{% block content %}
+<h1>Produce prices</h1>
+{% if editable %}
+<div class="ways">
+  <form method="post" action="{{ base }}/prices/refresh">
+    <h3>Check the co-op's site</h3>
+    <p class="muted">The site often blocks automatic checks.</p>
+    <button>Check for new prices</button>
+  </form>
+  <form method="post" action="{{ base }}/prices" enctype="multipart/form-data">
+    <h3>Upload a saved page</h3>
+    <label for="file">Save <a href="https://www.foodcoop.com/produce/" rel="noreferrer">the price page</a> as HTML</label>
+    <input id="file" name="file" type="file" accept=".html,.htm" required>
+    <button>Upload</button>
+  </form>
+</div>
+{% endif %}
+{% if items %}
+<label for="filter" class="js-only">Search {{ items|length }} items</label>
+<input id="filter" class="js-only" type="search" autocomplete="off">
+<table class="prices">
+  <thead><tr><th>Item</th><th>Price</th></tr></thead>
+  <tbody>
+    {% for item in items %}
+    <tr><td>{{ item.name }}{% if item.brand != item.name %} <small>{{ item.brand }}</small>{% endif %}</td><td class="cost">{{ item.price }} <small>{{ item.unit }}</small></td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No prices saved yet.</p>
+{% endif %}
+{% endblock %}

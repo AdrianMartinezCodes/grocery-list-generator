@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% set section = 'Recipes' %}
+{% block title %}Check recipe{% endblock %}
+{% block content %}
+<h1>Check the recipe</h1>
+<p class="muted">Produce is priced at the co-op. Pantry items are only listed. Clear a name to remove that ingredient.</p>
+{% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
+<form method="post" action="{{ base }}/recipes" class="review">
+  <input type="hidden" name="source" value="{{ source }}">
+  <label for="name">Name</label>
+  <input id="name" name="name" required value="{{ name }}">
+  <table>
+    <thead><tr><th>Amount</th><th>Unit</th><th>Ingredient</th><th>Type</th></tr></thead>
+    <tbody>
+      {% for item in ingredients %}
+      <tr title="{{ item.notes }}">
+        <td><input name="item_quantity" aria-label="Amount" size="5" value="{{ '' if item.quantity is none else item.quantity }}"></td>
+        <td><input name="item_unit" aria-label="Unit" size="7" value="{{ item.unit }}"></td>
+        <td><input name="item_name" aria-label="Ingredient" value="{{ item.name }}"><input type="hidden" name="item_notes" value="{{ item.notes }}"></td>
+        <td><select name="item_category" aria-label="Type">
+          <option value="produce"{% if item.category == 'produce' %} selected{% endif %}>Produce</option>
+          <option value="pantry"{% if item.category != 'produce' %} selected{% endif %}>Pantry</option>
+        </select></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <label class="check"><input type="checkbox" name="dessert" value="true"{% if dessert %} checked{% endif %}> Dessert</label>
+  {% if exists %}<label class="check"><input type="checkbox" name="replace" value="true"> Replace the existing recipe</label>{% endif %}
+  <button>Save recipe</button> <a href="{{ base }}/recipes">Cancel</a>
+</form>
+{% endblock %}

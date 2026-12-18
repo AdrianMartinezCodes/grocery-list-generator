@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Grocery planner</title>
+  <link rel="icon" href="{{ static_url('icon.svg') }}">
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
+  <script src="{{ static_url('app.js') }}" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <nav aria-label="Main">
+      {% for path, label in [('/', 'Plan'), ('/recipes', 'Recipes'), ('/prices', 'Prices')] %}
+      <a href="{{ base }}{{ path }}"{% if section == label %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <p class="price-date">{% if price_date %}Prices from {{ price_date|nice_date }}{% else %}No dated prices{% endif %}</p>
+  </header>
+  <main>
+    {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
