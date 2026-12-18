@@ -1,15 +1,27 @@
-import requests
-from bs4 import BeautifulSoup
+import argparse
 import json
 import re
+import sys
+from pathlib import Path
+
+import requests
+from bs4 import BeautifulSoup
 
 
-def grab_produce(url):
-    r = requests.get(url)
-    if r.status_code  == requests.codes.ok:
-        with open('site_dump.txt','w') as file:
-            file.write(r.text)
-        
+PRODUCE_URL = 'https://www.foodcoop.com/produce/'
+REQUEST_TIMEOUT = 20  # seconds
+API_DIR = Path(__file__).resolve().parent
+SITE_DUMP = API_DIR / 'site_dump.txt'
+ITEM_DUMP = API_DIR / 'item_dump.json'
+
+
+def grab_produce(url=PRODUCE_URL):
+    """Return the page HTML, raising requests.RequestException on any failure."""
+    r = requests.get(url, timeout=REQUEST_TIMEOUT)
+    r.raise_for_status()
+    return r.text
+
+
 def parse_datatable_attributes(html):
     # Parse the HTML content using BeautifulSoup
     soup = BeautifulSoup(html, 'html.parser')
@@ -57,9 +69,32 @@ def parse_datatable_attributes(html):
 
     return items
 
-# grab_produce('https://www.foodcoop.com/produce/')
-with open('site_dump.txt','r') as file:
-    res = parse_datatable_attributes(file)
-    if res:     
-        with open('item_dump.json','w') as file:
-            json.dump(res,file)
+
+def main():
+    parser = argparse.ArgumentParser(description='Update item_dump.json with coop produce prices.')
+    parser.add_argument('--from-file', type=Path, metavar='HTML',
+                        help='parse a saved copy of the produce page instead of downloading it')
+    args = parser.parse_args()
+
+    try:
+        if args.from_file:
+            html = args.from_file.read_text(encoding='utf-8')
+        else:
+            html = grab_produce()
+    except (requests.RequestException, OSError, UnicodeDecodeError) as err:
+        sys.exit(f'Could not get the produce page: {err}\n'
+                 'Existing prices were left unchanged. If the site is blocking scripts, save '
+                 f'{PRODUCE_URL} from a browser and pass it with --from-file.')
+
+    items = parse_datatable_attributes(html)
+    if not items:
+        sys.exit('No produce found in the page. Existing prices were left unchanged.')
+
+    # Only overwrite the previous data once the new page is known to be good
+    SITE_DUMP.write_text(html, encoding='utf-8')
+    ITEM_DUMP.write_text(json.dumps(items, indent=2), encoding='utf-8')
+    print(f'Saved {len(items)} items to {ITEM_DUMP.name}')
+
+
+if __name__ == '__main__':
+    main()
