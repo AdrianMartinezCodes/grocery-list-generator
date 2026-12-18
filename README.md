@@ -11,13 +11,19 @@ with an estimated cost, using the Park Slope Food Coop produce price list.
 
 ## Usage
 
-    venv/bin/python parse_script.py                        # download current prices
-    venv/bin/python parse_script.py --from-file page.html  # or import a saved page
-    venv/bin/python match_produce.py                       # write output.json
+    venv/bin/python match_produce.py    # refresh prices if needed, write output.json
+
+Each run checks the date printed on the saved price page. If it isn't today's,
+the current page is downloaded and used if it is newer. If that fails, you get a
+warning and the saved prices are used.
 
 The coop's site may answer scripts with a bot challenge (HTTP 403). If so, open
-<https://www.foodcoop.com/produce/> in a browser, save the page as HTML and use
-`--from-file`. A failed download or import leaves the existing prices untouched.
+<https://www.foodcoop.com/produce/> in a browser, save the page as HTML and
+import it:
+
+    venv/bin/python parse_script.py --from-file page.html
+
+Running `parse_script.py` without arguments forces a download.
 
 ## Output
 

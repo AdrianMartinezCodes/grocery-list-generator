@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -120,6 +121,62 @@ class ParseScriptTests(unittest.TestCase):
             self.run_main(folder, '--from-file', str(folder / 'page.html'))
             self.assertEqual(json.loads((folder / 'items.json').read_text()),
                              [item('Squash', 'butternut organic', '$1.47', 'per pound')])
+
+
+
+class RefreshTests(unittest.TestCase):
+    TODAY = date(2024, 10, 2)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site, self.items = Path(tmp.name) / 'site.txt', Path(tmp.name) / 'items.json'
+        for name, value in [('SITE_DUMP', self.site), ('ITEM_DUMP', self.items)]:
+            patcher = mock.patch.object(parse_script, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def page(self, day):
+        return f'<p>Prices for Monday, {day}</p>' + ParseScriptTests.ROW
+
+    def save(self, day):
+        self.site.write_text(self.page(day))
+        self.items.write_text('old')
+
+    def refresh(self, **grab):
+        with mock.patch.object(parse_script, 'grab_produce', **grab) as grabbed:
+            return parse_script.refresh_if_stale(self.TODAY), grabbed
+
+    def test_current_prices_are_not_downloaded(self):
+        self.save('October 2, 2024')
+        _, grabbed = self.refresh()
+        grabbed.assert_not_called()
+
+    def test_stale_prices_are_replaced_by_newer(self):
+        self.save('September 30, 2024')
+        self.refresh(return_value=self.page('October 2, 2024'))
+        self.assertIn('butternut', self.items.read_text())
+        self.assertEqual(parse_script.saved_price_date(), self.TODAY)
+
+    def test_prices_are_kept_if_site_has_nothing_newer(self):
+        self.save('September 30, 2024')
+        message, _ = self.refresh(return_value=self.page('September 30, 2024'))
+        self.assertIn('No newer prices', message)
+        self.assertEqual(self.items.read_text(), 'old')
+
+    def test_failed_refresh_warns_and_keeps_prices(self):
+        for grab in [{'side_effect': requests.HTTPError('403')}, {'return_value': '<html></html>'}]:
+            self.save('September 30, 2024')
+            message, _ = self.refresh(**grab)
+            self.assertIn('WARNING', message)
+            self.assertIn('2 days old', message)
+            self.assertEqual(self.items.read_text(), 'old')
+
+    def test_first_run_downloads_or_fails_clearly(self):
+        with self.assertRaises(RuntimeError):
+            self.refresh(side_effect=requests.Timeout('slow'))
+        self.refresh(return_value=self.page('October 2, 2024'))
+        self.assertTrue(self.items.exists())
 
 
 if __name__ == '__main__':

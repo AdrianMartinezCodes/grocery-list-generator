@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 from rapidfuzz import fuzz
 import inflect
 
+from parse_script import refresh_if_stale
 from pick_recipes import pick_random_recipes
 
 API_DIR = Path(__file__).resolve().parent
@@ -213,6 +215,10 @@ def match_produce(num_recipes=2):
 
 
 if __name__ == '__main__':
+    try:
+        print(refresh_if_stale(), file=sys.stderr)
+    except RuntimeError as err:
+        sys.exit(str(err))
     result = match_produce()
     (API_DIR / 'output.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(f"Recipes: {', '.join(result['recipes'])}")
