@@ -16,7 +16,8 @@
       "cups_to_grams": 120
     },
     "onion": {
-      "each_to_pounds": 0.27125
+      "each_to_pounds": 0.27125,
+      "cups_to_pounds": 0.35
     },
     "butternut squash": {
       "each_to_pounds": 3.5
@@ -29,6 +30,95 @@
     },
     "carrots": {
       "each_to_pounds": 0.15
+    },
+    "potato": {
+      "each_to_pounds": 0.4
+    },
+    "sweet potato": {
+      "each_to_pounds": 0.6
+    },
+    "tomato": {
+      "each_to_pounds": 0.33
+    },
+    "cherry tomato": {
+      "each_to_pounds": 0.04,
+      "pint_to_each": 1
+    },
+    "grape tomato": {
+      "each_to_pounds": 0.02,
+      "pint_to_each": 1
+    },
+    "plum tomato": {
+      "each_to_pounds": 0.2
+    },
+    "jalapeno": {
+      "each_to_pounds": 0.04
+    },
+    "lemon": {
+      "each_to_pounds": 0.27
+    },
+    "lime": {
+      "each_to_pounds": 0.15
+    },
+    "cucumber": {
+      "each_to_pounds": 0.6
+    },
+    "zucchini": {
+      "each_to_pounds": 0.45
+    },
+    "eggplant": {
+      "each_to_pounds": 1.2
+    },
+    "shallot": {
+      "each_to_pounds": 0.1
+    },
+    "leek": {
+      "each_to_pounds": 0.5
+    },
+    "apple": {
+      "each_to_pounds": 0.4
+    },
+    "avocado": {
+      "each_to_pounds": 0.4
+    },
+    "pepper": {
+      "each_to_pounds": 0.35
+    },
+    "celery": {
+      "stalk_to_pounds": 0.1
+    },
+    "scallion": {
+      "each_to_bunch": 0.15
+    },
+    "thyme": {
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
+    },
+    "rosemary": {
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
+    },
+    "sage": {
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
+    },
+    "oregano": {
+      "sprig_to_each": 0.1,
+      "bunch_to_each": 1
+    },
+    "orange": {
+      "each_to_pounds": 0.4
+    },
+    "fennel": {
+      "bulb_to_pounds": 0.8,
+      "each_to_pounds": 0.8,
+      "bulb_to_each": 1
+    },
+    "asparagus": {
+      "spear_to_pounds": 0.04
+    },
+    "chives": {
+      "bunch_to_each": 1
     }
   }
 }

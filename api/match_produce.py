@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+import unicodedata
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
@@ -18,12 +19,30 @@ UNIT_ALIASES = {
     'whole': 'each',
     'lb': 'pound',
     'lbs': 'pound',
+    'oz': 'ounce',
+    'g': 'gram',
+    'kg': 'kilogram',
+    'tablespoon': 'tbsp',
+    'teaspoon': 'tsp',
 }
+
+# Conversions that hold for any ingredient
+WEIGHT_IN_POUNDS = {'pound': 1, 'ounce': 1 / 16, 'gram': 1 / 453.592, 'kilogram': 2.20462}
+
+# Recipe names that differ from the store's
+INGREDIENT_ALIASES = {
+    ('green', 'onion'): ('scallion',),
+    ('spring', 'onion'): ('scallion',),
+    ('bell', 'pepper'): ('pepper',),
+    ('yukon', 'gold', 'potato'): ('gold', 'potato'),
+}
+# Store headings that recipes usually leave out, as in "Herbs - thyme"
+CATEGORY_WORDS = {'herb', 'pepper', 'squash'}
 
 # Store items sold "each" that are really a package of several
 PACKAGE_PATTERN = re.compile(r'\b(bags?|bunch|tote|cups?|box|pack)\b|\d\s*(#|lbs?\b|oz\b)', re.IGNORECASE)
 # Specialty or prepared forms, only chosen if the recipe asks or nothing plainer fits
-SPECIALTY_WORDS = {'baby', 'black', 'blossom', 'diced', 'pearl'}
+SPECIALTY_WORDS = {'baby', 'black', 'blossom', 'cherry', 'diced', 'grape', 'mini', 'pearl'}
 
 # Whole numbers, decimals, fractions ("1/4") and mixed numbers ("1 1/2")
 QUANTITY_PATTERN = re.compile(r'(?:(\d{1,6})\s+)?(\d{1,6}/\d{1,6})|\d{1,6}(?:\.\d{1,6})?|\.\d{1,6}')
@@ -33,12 +52,24 @@ p = inflect.engine()
 
 @lru_cache(maxsize=None)
 def singularize(word):
-    return p.singular_noun(word) or word
+    # "asparagus" is already singular
+    return word if word.endswith('us') else p.singular_noun(word) or word
 
 
 @lru_cache(maxsize=None)
 def tokenize(text):
-    return tuple(singularize(word) for word in re.findall(r'[a-z]+', text.lower()))
+    # Drop accents so that "jalapeño" equals "jalapeno"
+    text = unicodedata.normalize('NFKD', text.lower()).encode('ascii', 'ignore').decode()
+    return tuple(singularize(word) for word in re.findall(r'[a-z]+', text))
+
+
+def ingredient_tokens(name):
+    """Tokenize a recipe ingredient using the store's terms."""
+    tokens = tokenize(name)
+    for phrase, replacement in INGREDIENT_ALIASES.items():
+        if tokens[-len(phrase):] == phrase:
+            return tokens[:-len(phrase)] + replacement
+    return tokens
 
 
 def normalize_name(name):
@@ -87,8 +118,18 @@ def convert_unit(ingredient_name, quantity, recipe_unit, store_unit):
     source, target = normalize_unit(recipe_unit), normalize_unit(store_unit)
     if source == target:
         return quantity
-    factor = conversion_factors.get(normalize_name(ingredient_name), {}).get((source, target))
-    return None if factor is None else quantity * factor
+    if source in WEIGHT_IN_POUNDS and target in WEIGHT_IN_POUNDS:
+        return quantity * WEIGHT_IN_POUNDS[source] / WEIGHT_IN_POUNDS[target]
+    # Try the full name first, then more general ones: "yellow onion", then "onion"
+    tokens = ingredient_tokens(ingredient_name)
+    for start in range(len(tokens)):
+        table = conversion_factors.get(' '.join(tokens[start:]), {})
+        if (source, target) in table:
+            return quantity * table[source, target]
+        for unit, pounds in WEIGHT_IN_POUNDS.items():
+            if source in WEIGHT_IN_POUNDS and (unit, target) in table:
+                return quantity * WEIGHT_IN_POUNDS[source] / pounds * table[unit, target]
+    return None
 
 
 def parse_price(price):
@@ -101,7 +142,8 @@ def description(item):
 
 
 def tokens_match(a, b):
-    return a == b or fuzz.ratio(a, b) >= TOKEN_MATCH_THRESHOLD
+    # Short words are too alike to compare loosely: "pea" and "pear"
+    return a == b or (min(len(a), len(b)) >= 5 and fuzz.ratio(a, b) >= TOKEN_MATCH_THRESHOLD)
 
 
 def find_matches(name, produce_list):
@@ -109,27 +151,33 @@ def find_matches(name, produce_list):
 
     The item's own leading word must be one of them, so "squash" can match
     "Squash - acorn" but not an item that only mentions squash in its details.
+    If nothing matches that way, items under a general heading are accepted, so
+    "thyme" can match "Herbs - thyme".
     """
-    wanted = tokenize(name)
+    wanted = ingredient_tokens(name)
     matches = []
+    category_matches = []
     for item in produce_list:
         item_tokens = tokenize(description(item))
         if not wanted or not item_tokens:
             continue
-        if (any(tokens_match(item_tokens[0], word) for word in wanted)
-                and all(any(tokens_match(word, token) for token in item_tokens) for word in wanted)):
+        if not all(any(tokens_match(word, token) for token in item_tokens) for word in wanted):
+            continue
+        if any(tokens_match(item_tokens[0], word) for word in wanted):
             matches.append(item)
-    return matches
+        elif item_tokens[0] in CATEGORY_WORDS:
+            category_matches.append(item)
+    return matches or category_matches
 
 
 def choose_item(name, quantity, recipe_unit, matches):
     """Return (item, quantity in the item's unit) for the plainest, then cheapest, usable match."""
-    wanted = set(tokenize(name))
+    wanted = set(ingredient_tokens(name))
     options = []
     for item in matches:
-        # One carrot is not one bag of carrots
-        if (normalize_unit(recipe_unit) == normalize_unit(item['unit']) == 'each'
-                and PACKAGE_PATTERN.search(description(item))):
+        # One carrot is not one bag of carrots, and herbs are always sold by the package
+        packaged = PACKAGE_PATTERN.search(description(item)) or tokenize(item['name'])[:1] == ('herb',)
+        if normalize_unit(recipe_unit) == normalize_unit(item['unit']) == 'each' and packaged:
             continue
         converted = convert_unit(name, quantity, recipe_unit, item['unit'])
         if converted is None:
@@ -162,7 +210,7 @@ def calculate_grocery_list(recipes, produce_list, include_desserts=True):
             choice = None
             quantity = parse_quantity(ingredient['quantity'])
             if quantity is None:
-                reason = 'invalid quantity'
+                reason = 'no quantity given' if ingredient['quantity'] is None else 'invalid quantity'
             else:
                 matches = find_matches(name, produce_list)
                 choice = choose_item(name, quantity, unit, matches)

@@ -12,3 +12,9 @@ venv/
 api/site_dump.txt
 api/item_dump.json
 api/output.json
+
+# Pages saved from a browser
+/recipes/*
+!/recipes/.gitkeep
+/api/*.htm
+/api/*.html
