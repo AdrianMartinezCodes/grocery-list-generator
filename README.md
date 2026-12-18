@@ -9,7 +9,7 @@ Install [uv](https://docs.astral.sh/uv/), then from the project root:
 
     uv sync
 
-This creates `.venv` with the locked dependencies, downloading Python 3.12 if needed.
+This creates `.venv` with the locked dependencies, downloading Python 3.14 if needed.
 
 ## Usage
 
